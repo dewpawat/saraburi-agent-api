@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-16
+
+Adds three endpoints for the provincial OPD waiting-time dashboard (dataset version `opd-1`). Hospitals can upgrade straight from 1.1.x; existing `.env` files work unchanged. All existing endpoints (HIE, Stroke, RTI, Epidem, Monitor) and their SQL are unchanged.
+
+### Before you use the new endpoints
+- The hospital DBA must first create the view **`dhs_opd_visit_v1`** on the HOSxP database from `sql/opd/mysql/01_views.sql` or `sql/opd/postgresql/01_views.sql` and grant the agent's DB user `SELECT` on it. The column contract and rules are in `sql/opd/README.md`.
+- Without the view, the agent starts and every other endpoint works as before; only the three OPD endpoints answer `503 VIEW_NOT_FOUND`.
+
+### Added
+- `POST /api/v1/opd/ViewCheck` - body `{"hospcode": "<5 digits>", "date": "YYYY-MM-DD"}`. Counts the view's rows, its distinct `vn`, and OPD visits in `ovst` without a row in `er_regist` for that date. Response: `view`, `vstdate`, `result: {view_rows, view_distinct_vn, ovst_opd_rows, db_today}` and `ok` (`true` when the three counts are equal).
+- `POST /api/v1/opd/WaitSummary` - body `{"hospcode", "date"}`. Waiting times of one day, one row per arrival hour x period x visit path x room (`main_dep`) x specialty (`spclty`), only groups that have visits, sorted by those five keys. Response: `vstdate`, `visits` (day total), `row_count`, `result[]`. Each row: `arrive_hour` (0-23, -1 = no arrival time), `period` (`morning` < 12:00, `afternoon` < 16:30, `off_hours`, `unknown`), `visit_path`, `main_dep`, `main_dep_name`, `spclty`, `spclty_name` (blank / NULL room and specialty codes become `UNK`), `visits`, `visits_cancelled`, `visits_appointment`, `doctor_from_sign_n`, and for each step `wait_screen`, `screen`, `wait_doctor`, `doctor`, `wait_rx`, `lab`, `total`, `total_complete`: `{step}_sum` (minutes, 2 decimals, `null` when no visit qualifies), `{step}_n`, `{step}_n_out_of_range`. Average = `{step}_sum / {step}_n`; only values from 0 to 720 minutes are summed, others are counted in `n_out_of_range`. Step formulas are in `sql/opd/README.md`.
+- `POST /api/v1/opd/StatusSnapshot` - body `{"hospcode"}`. Status of today's visits (the database server's `CURRENT_DATE`) at the time of the call. Each visit gets exactly one of 8 statuses: `cancelled`, `completed`, `waiting_rx`, `in_exam`, `waiting_lab`, `waiting_doctor`, `in_screen`, `waiting_screen`. Response: `vstdate`, `snapshot_at`, `doctors_on_duty` (distinct `doctor_code` of today's visits), `totals` (`total`, the 8 statuses, `has_timer_n`, `grp_done` = completed + waiting_rx, `grp_waiting` = the 5 waiting statuses, `grp_cancelled`), `row_count`, `result[]` per visit path x room x specialty with `total`, the 8 statuses and `has_timer_n`. The agent checks `total` = sum of the 8 statuses on every row and answers 500 instead of sending numbers that fail it.
+- `visit_path` is the route the patient walks in that visit, not a department: `exam` (meant to see a doctor; default), `lab_only` (lab drawn ahead, no doctor this visit), `service_only` (service only, e.g. Thai massage, continuing physiotherapy), `unknown` (the view gave `NULL`). A visit with `doctor_begin_at` always counts as `exam`. Waiting-time steps except `lab` count `exam` visits only; visit counts and statuses count every path. The agent does not validate the value: it passes the view's value through, so new paths need no agent update. Allowed values are set by the receiving side; use lower-case `a-z` and `_`, at most 15 characters.
+- Every OPD response also has `MessageCode` `"200"`, `Message` `"Success"`, `dataset_version` `"opd-1"`, `hospcode`, `generated_at` (agent local time) and `source` (`hosxp_mysql` / `hosxp_pgsql`).
+- `sql/opd/`: the view for MySQL / MariaDB and PostgreSQL, `02_summary.sql` (the agent's own queries for manual testing, generated from `app/sql/opd.py` by `sql/opd/make_summary.py`), and read-only scripts to survey the HOSxP tables first (`sql/opd/table-check/`).
+- README: OPD endpoints, "อัปเดตเป็น 1.4.0", and the list of places to change when adding another database type (for forks, e.g. MSSQL).
+
+### Privacy
+- No HN, VN, CID, patient name or doctor code leaves the agent. `vn` is only counted inside the database (ViewCheck). The status query groups by `doctor_code` so the agent can count distinct doctors; the agent merges those rows and drops the code before answering.
+
+### Errors (OPD endpoints, same JSON shape as other endpoints: `{"MessageCode": "...", "Message": "..."}`)
+- `400`: `date` not `YYYY-MM-DD`, in the future, or more than 365 days ago; `hospcode` in body differs from `x-hospcode` or from `HOSP_CODE`.
+- `401` / `403`: missing / wrong `x-api-key`, or caller IP not allowed (same rules as other endpoints).
+- `422`: missing `hospcode` or `date`.
+- `503`: message starts with `VIEW_NOT_FOUND` - the view does not exist or the agent's DB user may not read it (or a table it reads).
+- `504`: the query took longer than 60 seconds. The database is told to stop the query itself after 55 seconds (MySQL 5.7.8+ `MAX_EXECUTION_TIME`, MariaDB 10.1.2+ `max_statement_time`, PostgreSQL `statement_timeout` for that transaction only), so an abandoned OPD query does not keep running inside HOSxP; the agent's own 60-second limit is a backstop (on MariaDB older than 10.1.2 it is the only limit).
+- `500`: any other database error (logged in `docker compose logs`; only the error type is returned).
+- Each worker runs one OPD query at a time; concurrent OPD calls wait for the previous one instead of loading the hospital database in parallel.
+
+### Supported databases
+- MySQL / MariaDB (`DB_TYPE=mysql`, the default) and PostgreSQL (`DB_TYPE=postgresql`), same as 1.3.x. Both build their OPD queries from one definition (`app/sql/opd.py`), and the JSON is identical for identical data (rows are sorted by the agent, so the order does not depend on the database collation).
+- MySQL / MariaDB: the agent reads `visit_path` and `doctor_time_source` through `CAST(... AS CHAR(20))`, so a view created from any SQL client works even when its text constants have a different collation from the agent's connection (without it MySQL 8 fails with `Illegal mix of collations`). Views already created from earlier drafts of `01_views.sql` do not need to be recreated.
+
+### Tested
+- Mock HOSxP schema with identical data (3,000 visits over 2 days, times with seconds, negative and over-12-hour steps, signature-only doctors, finance-only visits, blank / NULL / unknown room codes, ER visits, appointments, 10 doctor codes) on **MySQL 8.4.3, MariaDB 10.6.21 and PostgreSQL 10.7**, calling the endpoints through the real FastAPI app. 104 checks per database, all passed:
+  - JSON of all three databases identical (every number and its type; `generated_at`, `snapshot_at`, `source` excluded).
+  - Every count and minute sum equal to an independent Python calculation from the raw tables.
+  - The rules in `sql/opd/README.md` section 4, every statement of `02_summary.sql`, no doctor code / VN / HN in any response (`doctors_on_duty` = 10).
+  - Before the view exists: the three OPD endpoints answer 503 and `/monitor` keeps working. Date and auth errors as listed above.
+  - A deliberately slow view: 504 after about 3 s from the database's own limit (test setting), no query left running in the database, next request fine. The agent's own limit also answers 504.
+  - The view from earlier drafts (text constants without `CAST`) on MySQL 8.4 and MariaDB 10.6: same results.
+- Not yet tested on a real HOSxP database, MySQL 5.x, or databases using the `tis620` / `utf8mb3` character sets.
+
+### Upgrade
+```bash
+cd /opt/saraburi-agent-api
+git pull
+docker compose up -d --build
+```
+Then check `/api/v1/monitor/status` shows `1.4.0`, have the DBA create the view (`sql/opd/README.md`), and call `ViewCheck` until it returns `"ok": true`. Installations from a `.tar` file (no `.git` folder): see the last row of the troubleshooting table in `README.md`.
+
 ## [1.3.1] - 2026-11-16
 
 ### Security

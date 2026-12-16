@@ -22,3 +22,8 @@ logs/*
 
 # tar
 saraburi-agent-api-prod.tar
+
+# Internal design notes (not for the public repo). Files outsiders need are in sql/opd/
+docs/
+docs.rar
+*.tar

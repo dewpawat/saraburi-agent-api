@@ -13,6 +13,7 @@ Saraburi Agent API เป็นระบบ API กลาง (Central Agent API)
 - ระบบ HIE
 - ระบบ Stroke Alert Saraburi
 - ระบบ RTI Saraburi
+- Dashboard ระยะเวลารอคอยและสถานะผู้ป่วยนอก (OPD) v1.4.0+ ต้องสร้าง view ก่อน ดู [`sql/opd/`](sql/opd/README.md)
 ---
 
 ## Technology Stack
@@ -204,7 +205,7 @@ Response ตัวอย่าง:
 ```json
 {
   "status": "running",
-  "version": "1.3.1"
+  "version": "1.4.0"
 }
 ```
 
@@ -239,7 +240,43 @@ curl -X POST http://127.0.0.1:18080/api/v1/monitor/system-info \
 
 `/monitor/database` ที่เรียกโดยไม่ส่ง header จะได้แค่ชนิด error + รหัส เช่น `OperationalError (2003)` เพื่อไม่เปิดเผย IP / ชื่อเครื่องฐานข้อมูล
 
+#### OPD Endpoints (v1.4.0+)
+
+ใช้กับ Dashboard ระยะเวลารอคอย OPD อ่านจาก view `dhs_opd_visit_v1` ที่ DBA ของ รพ. สร้างจาก [`sql/opd/`](sql/opd/README.md)
+ส่งออกเฉพาะตัวเลขสรุป (จำนวน และผลรวมนาที) ไม่มี HN / VN / ชื่อ / รหัสแพทย์
+
+| Endpoint | Body | ได้อะไร |
+|---|---|---|
+| `POST /api/v1/opd/ViewCheck` | `{"hospcode": "...", "date": "YYYY-MM-DD"}` | ตรวจ view: `ok: true` เมื่อ `view_rows = view_distinct_vn = ovst_opd_rows` |
+| `POST /api/v1/opd/WaitSummary` | `{"hospcode": "...", "date": "YYYY-MM-DD"}` | เวลารอคอย 1 วัน แยกชั่วโมง × ช่วงเวลา × ทางเดิน × ห้อง × แผนก ค่าเฉลี่ย = `{ขั้น}_sum ÷ {ขั้น}_n` |
+| `POST /api/v1/opd/StatusSnapshot` | `{"hospcode": "..."}` | สถานะผู้ป่วยวันนี้ ณ เวลาที่เรียก 8 สถานะ + 3 กลุ่ม และจำนวนแพทย์ |
+
+- ยืนยันตัวตนเหมือน endpoint อื่น: header `x-api-key` + `x-hospcode` จาก IP ที่อนุญาต และ `hospcode` ใน body ต้องตรงกับ header
+- `date` ได้ทีละวัน ย้อนหลังไม่เกิน 365 วัน ห้ามวันในอนาคต (ไม่เช่นนั้นได้ 400)
+- ยังไม่สร้าง view หรือ agent ไม่มีสิทธิ์อ่าน: `503` ข้อความขึ้นต้น `VIEW_NOT_FOUND` · คิวรี่เกิน 60 วินาที: `504`
+- รายละเอียดคอลัมน์ที่ได้กลับดู `CHANGELOG.md` หัวข้อ 1.4.0 และ `/docs` (เมื่อ `APP_ENV` ไม่ใช่ production)
+
 ---
+
+### อัปเดตเป็น 1.4.0 (OPD)
+
+บนเครื่องที่รัน agent (`.env` เดิมใช้ต่อได้ ไม่ต้องแก้)
+
+```bash
+cd /opt/saraburi-agent-api
+git pull
+docker compose up -d --build
+curl -s http://127.0.0.1:18080/api/v1/monitor/status   # ต้องเห็น "version":"1.4.0"
+```
+
+จากนั้นให้ DBA สร้าง view ตาม [`sql/opd/README.md`](sql/opd/README.md) แล้วตรวจด้วย `ViewCheck` (ต้องได้ `"ok": true`)
+
+```bash
+curl -s -X POST http://127.0.0.1:18080/api/v1/opd/ViewCheck -H "Content-Type: application/json" \
+  -H "x-api-key: YOUR_API_KEY" -H "x-hospcode: YOUR_HOSP_CODE" -d '{"hospcode":"YOUR_HOSP_CODE","date":"YYYY-MM-DD"}'
+```
+
+> คำสั่ง `curl` จากเครื่อง agent เองต้องมี `127.0.0.1` ใน `API_ALLOWED_IPS` · ติดตั้งแบบไฟล์ `.tar` (ไม่มี `.git`) ดูแถวสุดท้ายของตารางแก้ปัญหาด้านล่าง
 
 ### อัปเดตเวอร์ชัน (Update)
 
@@ -262,6 +299,26 @@ docker compose up -d --build
 | ควรใส่ IP ไหนใน `API_ALLOWED_IPS` | ใส่เฉพาะ IP ของผู้ที่เรียกจริง (เช่น IP ของ สสจ.) **อย่าใส่ IP ของ gateway / router ที่ทำ NAT** (เช่น `192.168.x.1`) เพราะทุกคำขอที่ผ่าน gateway นั้น รวมถึงจากอินเทอร์เน็ตผ่าน reverse proxy จะผ่านการตรวจ IP ทั้งหมด เหลือแค่ API key ป้องกัน ดู IP ของผู้เรียกจริงได้ที่ `logs/access_YYYY-MM-DD.log` |
 | ติดตั้งแบบเก่าด้วยไฟล์ `.tar` (ไม่มี `.git` ในโฟลเดอร์) | อัปเดตด้วยการ `git clone` ลงโฟลเดอร์ใหม่ คัดลอก `.env` เดิมไป แล้ว `docker compose up -d --build` ในโฟลเดอร์ใหม่ (เก็บโฟลเดอร์เดิมไว้ rollback) |
 
+
+### เพิ่มฐานข้อมูลชนิดใหม่ (สำหรับผู้ที่ fork ไปพัฒนาต่อ เช่น MSSQL)
+
+endpoint OPD สร้างคิวรี่ของทุกฐานจากนิยามเดียวใน `app/sql/opd.py` การเพิ่มฐานใหม่จึงแก้เป็นจุด ๆ ตามนี้ (ใช้ชื่อชนิดฐานเดียวกันทุกจุด เช่น `mssql`)
+
+| ลำดับ | ไฟล์ / จุด | ต้องทำอะไร |
+|:-:|---|---|
+| 1 | `app/core/config.py` `_DB_TYPE_ALIASES`, `_DEFAULT_DB_PORT` | เพิ่มชื่อที่รับใน `DB_TYPE` และพอร์ตเริ่มต้น (ข้อความ error ใน `_normalize_db_type` แก้ตามด้วย) |
+| 2 | `app/core/database.py` | ตอนนี้แยกแค่ `is_postgresql` กับ MySQL ต้องเพิ่ม `URL.create(...)` / `CONNECT_ARGS` ของ driver async ของฐานนั้น และให้ session เป็นแบบอ่านอย่างเดียวถ้าทำได้ |
+| 3 | `app/sql/opd.py` `_DIALECT` | เพิ่ม 1 entry มี 7 key ตามคำอธิบายเหนือ `_DIALECT` (`seconds`, `fence`, `morning`, `afternoon`, `hour`, `rnd`, `text`) ถ้า `fence` ของฐานนั้นวางหลัง `WHERE` ไม่ได้ ให้แก้ `per_visit()` · ฟังก์ชันอื่นเป็น SQL มาตรฐาน (`CASE`, `COALESCE`, `NULLIF`, `TRIM`, `SUM`, `MAX`, `COUNT`, `CURRENT_DATE`) ถ้าฐานไหนไม่มี (เช่น `CURRENT_DATE`) ต้องเพิ่ม key แล้วแทนในฟังก์ชันที่ใช้ |
+| 4 | view ของฐานนั้น `sql/opd/<ฐาน>/01_views.sql` | เขียนตามสัญญาใน [`sql/opd/README.md`](sql/opd/README.md) ข้อ 2–3 ชื่อและความหมายของคอลัมน์ต้องตรงกัน |
+| 5 | `app/api/v1/opd.py` `_num()` | ทำให้ค่าที่ driver คืนมาเป็น JSON แบบเดียวกับ MySQL/PostgreSQL: จำนวนเป็น `int`, ผลรวมนาทีเป็นเลขทศนิยม 2 ตำแหน่ง (ค่าลงตัวเป็น `int`), `NULL` เป็น `null`, วันที่เป็น `YYYY-MM-DD` |
+| 6 | `app/api/v1/opd.py` `_with_server_timeout()`, `_is_timeout()`, `_run()` | วิธีให้ฐานหยุดคิวรี่เองเมื่อเกินเวลา, ข้อความ error ของ timeout และของ "ไม่มี view / ไม่มีสิทธิ์" (ใช้ตอบ 504 / 503) |
+| 7 | `app/api/v1/opd.py` `_header()` | ค่า `source` ของฐานนั้น |
+| 8 | `sql/opd/make_summary.py` `TITLE`, `ROLLUP` | ชื่อฐานในหัวไฟล์ และรูปแบบ `ROLLUP` ถ้าไม่ใช่ `GROUP BY ROLLUP (period)` แล้วรัน `python sql/opd/make_summary.py` |
+| 9 | `app/api/v1/monitor.py` `_DB_VERSION_SQL` | คำสั่งอ่านเวอร์ชันฐาน (ใช้ใน `/monitor/system-info`) |
+
+endpoint HIE / Stroke / RTI ใช้คิวรี่แยกต่างหาก (`app/core/sql.py` + `app/sql/postgresql.py`) ไม่เกี่ยวกับ OPD ถ้าใช้แค่ OPD ไม่ต้องแปลงส่วนนั้น
+
+**ตรวจว่าทำถูก:** โหลดข้อมูลชุดเดียวกันลงฐานใหม่และ MySQL (หรือ PostgreSQL) แล้วเรียก 3 endpoint ทั้งสองฝั่ง JSON ต้องเท่ากันทุกตัวเลข (ยกเว้น `generated_at`, `snapshot_at`, `source`) และผ่านทุกข้อใน [`sql/opd/README.md`](sql/opd/README.md) ข้อ 4
 
 ### 5. การใช้งานร่วมกับ Web Server ที่มีอยู่แล้ว (Reverse Proxy)
 
