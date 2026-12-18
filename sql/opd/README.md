@@ -110,7 +110,7 @@ agent อ่านจาก view นี้อย่างเดียว แล�
 | ตรวจ | เงื่อนไข |
 |---|---|
 | ViewCheck / คิวรี่ 0 | `view_rows` = `view_distinct_vn` = `ovst_opd_rows` (ไม่เท่า = view ทำแถวซ้ำหรือแถวหาย) |
-| WaitSummary / คิวรี่ 1 | ผลรวม `visits` ทุกแถว = `visits` ในส่วนหัว = `view_rows` ของวันเดียวกัน และไม่มีกลุ่มซ้ำ |
+| WaitSummary / คิวรี่ 1 | ผลรวม `visits` ทุกแถว = `visits` ในส่วนหัว = `view_rows` ของวันเดียวกัน และไม่มีกลุ่มซ้ำ · ทุกแถว `visits_appointment` = `visits` × `is_appointment` (1.4.1 ขึ้นไป) |
 | คิวรี่ 1 (ตรวจ) | `visits` ของทุกช่วงเวลารวมกัน = แถวทั้งวัน (`period` ว่าง) |
 | ทุกขั้น ทุกแถว | `{ขั้น}_n ≤ visits` |
 | StatusSnapshot / คิวรี่ 2 | ทุกแถว `total` = ผลรวม 8 สถานะ, `totals.total` = `grp_done + grp_waiting + grp_cancelled` และเท่ากับ `visits` ทั้งวันของ WaitSummary วันนี้ (ถ้าเรียกห่างกันไม่นาน) |

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-18
+
+OPD waiting times can now be split into appointment and walk-in visits (dataset version `opd-2`). **The view `dhs_opd_visit_v1` does not change**: the agent uses its existing `is_appointment` column. No `.env`, index or permission changes.
+
+### Changed
+- `POST /api/v1/opd/WaitSummary`: rows are grouped by one more key, `is_appointment` (`1` = appointment visit, `0` = any other visit, including `NULL` from a customised view, the same way `visits_appointment` has always counted). One row per arrival hour x period x visit path x `is_appointment` x room x specialty, sorted by those six keys. In every row `visits_appointment` = `visits` x `is_appointment`. Day totals (`visits`, sum of `visits_appointment`) are the same as 1.4.0.
+- Every OPD response sends `dataset_version` `"opd-2"`. `StatusSnapshot` and `ViewCheck` content is unchanged.
+- `sql/opd/*/02_summary.sql` regenerated.
+
+### Upgrade
+- From 1.4.0: `git pull` and `docker compose up -d --build`, then check `/api/v1/monitor/status` shows `1.4.1`. The receiving side (Saraburi API Gateway) accepts both `opd-1` and `opd-2`, so hospitals can upgrade in any order.
+
 ## [1.4.0] - 2026-12-16
 
 Adds three endpoints for the provincial OPD waiting-time dashboard (dataset version `opd-1`). Hospitals can upgrade straight from 1.1.x; existing `.env` files work unchanged. All existing endpoints (HIE, Stroke, RTI, Epidem, Monitor) and their SQL are unchanged.

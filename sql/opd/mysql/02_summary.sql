@@ -1,5 +1,5 @@
 -- =====================================================================
--- คิวรี่สรุป OPD จาก view กลาง (MySQL / MariaDB)  รุ่น opd-1
+-- คิวรี่สรุป OPD จาก view กลาง (MySQL / MariaDB)  รุ่น opd-2
 -- ไฟล์นี้สร้างจาก app/sql/opd.py ด้วย sql/opd/make_summary.py (คิวรี่ 1 และ 2 คือคิวรี่เดียวกับที่ agent รันจริง)
 -- ห้ามแก้ไฟล์นี้ด้วยมือ ให้แก้ที่ app/sql/opd.py แล้วสร้างใหม่
 --
@@ -32,6 +32,7 @@ SELECT
     arrive_hour,
     period,
     path AS visit_path,
+    CASE WHEN is_appointment = 1 THEN 1 ELSE 0 END AS is_appointment,
     COALESCE(NULLIF(TRIM(main_dep), ''), 'UNK') AS main_dep,
     MAX(main_dep_name) AS main_dep_name,
     COALESCE(NULLIF(TRIM(spclty), ''), 'UNK') AS spclty,
@@ -104,8 +105,8 @@ FROM (
             LIMIT 18446744073709551615
          ) x
 ) v
-GROUP BY arrive_hour, period, path, COALESCE(NULLIF(TRIM(main_dep), ''), 'UNK'), COALESCE(NULLIF(TRIM(spclty), ''), 'UNK')
-ORDER BY arrive_hour, period, visit_path, main_dep, spclty;
+GROUP BY arrive_hour, period, path, CASE WHEN is_appointment = 1 THEN 1 ELSE 0 END, COALESCE(NULLIF(TRIM(main_dep), ''), 'UNK'), COALESCE(NULLIF(TRIM(spclty), ''), 'UNK')
+ORDER BY arrive_hour, period, visit_path, is_appointment, main_dep, spclty;
 
 
 -- ---------------------------------------------------------------------

@@ -240,7 +240,7 @@ curl -X POST http://127.0.0.1:18080/api/v1/monitor/system-info \
 
 `/monitor/database` ที่เรียกโดยไม่ส่ง header จะได้แค่ชนิด error + รหัส เช่น `OperationalError (2003)` เพื่อไม่เปิดเผย IP / ชื่อเครื่องฐานข้อมูล
 
-#### OPD Endpoints (v1.4.0+)
+#### OPD Endpoints (v1.4.0+, แยกผู้ป่วยนัดตั้งแต่ v1.4.1)
 
 ใช้กับ Dashboard ระยะเวลารอคอย OPD อ่านจาก view `dhs_opd_visit_v1` ที่ DBA ของ รพ. สร้างจาก [`sql/opd/`](sql/opd/README.md)
 ส่งออกเฉพาะตัวเลขสรุป (จำนวน และผลรวมนาที) ไม่มี HN / VN / ชื่อ / รหัสแพทย์
@@ -257,6 +257,10 @@ curl -X POST http://127.0.0.1:18080/api/v1/monitor/system-info \
 - รายละเอียดคอลัมน์ที่ได้กลับดู `CHANGELOG.md` หัวข้อ 1.4.0 และ `/docs` (เมื่อ `APP_ENV` ไม่ใช่ production)
 
 ---
+
+### อัปเดตเป็น 1.4.1 (OPD แยกผู้ป่วยนัด)
+
+จาก 1.4.0: `git pull` และ `docker compose up -d --build` แบบเดียวกับด้านล่าง แล้วตรวจว่า `/api/v1/monitor/status` ได้ `"version":"1.4.1"` · **ไม่ต้องแก้ view ไม่ต้องทำ index เพิ่ม** (ใช้คอลัมน์ `is_appointment` ที่ view มีอยู่แล้ว) · ยังไม่เคยลง 1.4.0 ให้ทำตามหัวข้อถัดไปทั้งหมด (ได้ 1.4.1 เลย)
 
 ### อัปเดตเป็น 1.4.0 (OPD)
 

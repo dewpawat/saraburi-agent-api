@@ -1,5 +1,5 @@
 """
-OPD summary queries (dataset version opd-1), built for MySQL/MariaDB and PostgreSQL
+OPD summary queries (dataset version opd-2), built for MySQL/MariaDB and PostgreSQL
 from one definition, so both databases count exactly the same way.
 
 The queries read only the central view `dhs_opd_visit_v1` (one row per OPD visit),
@@ -11,7 +11,9 @@ groups by doctor_code only so the agent can count distinct doctors; the agent dr
 code before answering.
 """
 
-OPD_DATASET_VERSION = "opd-1"
+# opd-2 (agent 1.4.1): WaitSummary also groups by is_appointment, so appointment and
+# walk-in visits get their own waiting times. StatusSnapshot / ViewCheck are unchanged.
+OPD_DATASET_VERSION = "opd-2"
 OPD_VIEW = "dhs_opd_visit_v1"
 
 # step name, start column, end column, exam path only, extra condition
@@ -146,12 +148,18 @@ def step_aggregates(dialect: str) -> str:
     return "\n".join(out)
 
 
+# 1 = appointment visit, 0 = anything else (NULL or another value from a customised view
+# counts as walk-in, the same way visits_appointment has always counted it)
+APPT = "CASE WHEN is_appointment = 1 THEN 1 ELSE 0 END"
+
+
 def wait_sql(dialect: str) -> str:
-    """Datasets A + B in one query: hour x period x path x room x specialty."""
+    """Datasets A + B in one query: hour x period x path x appointment x room x specialty."""
     return f"""SELECT
     arrive_hour,
     period,
     path AS visit_path,
+    {APPT} AS is_appointment,
     {_code('main_dep')} AS main_dep,
     MAX(main_dep_name) AS main_dep_name,
     {_code('spclty')} AS spclty,
@@ -162,8 +170,8 @@ def wait_sql(dialect: str) -> str:
 {step_aggregates(dialect)}
     SUM(CASE WHEN doctor_time_source = 'sign' THEN 1 ELSE 0 END) AS doctor_from_sign_n
 FROM {per_visit(dialect, 'vstdate = :d')}
-GROUP BY arrive_hour, period, path, {_code('main_dep')}, {_code('spclty')}
-ORDER BY arrive_hour, period, visit_path, main_dep, spclty"""
+GROUP BY arrive_hour, period, path, {APPT}, {_code('main_dep')}, {_code('spclty')}
+ORDER BY arrive_hour, period, visit_path, is_appointment, main_dep, spclty"""
 
 
 def status_sql(dialect: str) -> str:

@@ -1,5 +1,5 @@
 """
-OPD waiting time / OPD status (dataset version opd-1), agent 1.4.0.
+OPD waiting time / OPD status (dataset version opd-2), agent 1.4.1.
 
 All three endpoints read only the central view dhs_opd_visit_v1 and return aggregated
 numbers (no HN / VN / patient data). View contract: sql/opd/README.md.
@@ -122,7 +122,7 @@ def _header(vstdate: Optional[str]) -> dict:
 
 
 @router.post("/WaitSummary", summary="OPD wait time (A+B)", status_code=status.HTTP_200_OK,
-             description="เวลารอคอย OPD ของวันเดียว ระดับละเอียดสุด: ชั่วโมง x ช่วงเวลา x ทางเดิน x ห้อง x แผนก "
+             description="เวลารอคอย OPD ของวันเดียว ระดับละเอียดสุด: ชั่วโมง x ช่วงเวลา x ทางเดิน x นัด/ไม่นัด x ห้อง x แผนก "
                          "ค่าเฉลี่ย = {step}_sum / {step}_n")
 async def wait_summary(body: OpdDateRequest, request: Request,
                        headers: HeaderSecurity = Depends(get_header_security),
@@ -130,7 +130,7 @@ async def wait_summary(body: OpdDateRequest, request: Request,
     await api_security(request, body.hospcode)
     d = _parse_date(body.date)
     rows = await _run(db, "wait", {"d": d})
-    rows.sort(key=lambda r: (r["arrive_hour"], r["period"], r["visit_path"], r["main_dep"], r["spclty"]))
+    rows.sort(key=lambda r: (r["arrive_hour"], r["period"], r["visit_path"], r["is_appointment"], r["main_dep"], r["spclty"]))
     out = _header(d.isoformat())
     out["visits"] = sum(int(r["visits"] or 0) for r in rows)
     out["row_count"] = len(rows)
