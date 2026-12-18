@@ -256,7 +256,25 @@ curl -X POST http://127.0.0.1:18080/api/v1/monitor/system-info \
 - ยังไม่สร้าง view หรือ agent ไม่มีสิทธิ์อ่าน: `503` ข้อความขึ้นต้น `VIEW_NOT_FOUND` · คิวรี่เกิน 60 วินาที: `504`
 - รายละเอียดคอลัมน์ที่ได้กลับดู `CHANGELOG.md` หัวข้อ 1.4.0 และ `/docs` (เมื่อ `APP_ENV` ไม่ใช่ production)
 
+#### ER Endpoints (v1.5.0+)
+
+ใช้กับ Dashboard ระยะเวลารอคอย ER และ ER คุณภาพ (One ER) รายละเอียดใน [`sql/er/README.md`](sql/er/README.md)
+
+| Endpoint | Body | ได้อะไร | ต้องมี view |
+|---|---|---|:-:|
+| `POST /api/v1/er/Quality` | `{"hospcode": "...", "date": "YYYY-MM-DD"}` | ตัวชี้วัด One ER 15 ค่าของวันนั้น (คิวรี่ One ER ที่จังหวัดตกลงใช้) | ไม่ต้อง |
+| `POST /api/v1/er/ViewCheck` | `{"hospcode": "...", "date": "YYYY-MM-DD"}` | ตรวจ view `dhs_er_visit_v1`: `ok: true` เมื่อ `view_rows = view_distinct_vn = er_regist_rows` และจำนวนแถวที่มีค่าในแต่ละคอลัมน์ | ต้อง |
+| `POST /api/v1/er/WaitSummary` | `{"hospcode": "...", "date": "YYYY-MM-DD"}` | เวลารอคอย ER แยกชั่วโมง × ระดับคัดแยก × ผลการจำหน่าย และผ่านเกณฑ์ตามระดับ | ต้อง |
+
+- ยืนยันตัวตน, ช่วงวันที่ และ error เหมือน OPD · ER error อื่นได้ `500` ข้อความ `ER_QUERY_ERROR` พร้อมข้อความจากฐานข้อมูล (เช่น ไม่มีคอลัมน์)
+
 ---
+
+### อัปเดตเป็น 1.5.0 (ER)
+
+จาก 1.4.x: `git pull` และ `docker compose up -d --build` แล้วตรวจว่า `/api/v1/monitor/status` ได้ `"version":"1.5.0"` · `.env` ไม่ต้องแก้
+- **ER คุณภาพใช้ได้ทันที** (อ่านตาราง HOSxP ตรง)
+- ระยะเวลารอคอย ER: ให้ DBA รัน `sql/er/table-check/` ปรับจุด `[ปรับได้]` ใน `sql/er/<ฐาน>/01_views.sql` แล้วสร้าง view ตาม [`sql/er/README.md`](sql/er/README.md) ตรวจด้วย `POST /api/v1/er/ViewCheck` ต้องได้ `"ok": true`
 
 ### อัปเดตเป็น 1.4.1 (OPD แยกผู้ป่วยนัด)
 
@@ -319,6 +337,8 @@ endpoint OPD สร้างคิวรี่ของทุกฐานจา�
 | 7 | `app/api/v1/opd.py` `_header()` | ค่า `source` ของฐานนั้น |
 | 8 | `sql/opd/make_summary.py` `TITLE`, `ROLLUP` | ชื่อฐานในหัวไฟล์ และรูปแบบ `ROLLUP` ถ้าไม่ใช่ `GROUP BY ROLLUP (period)` แล้วรัน `python sql/opd/make_summary.py` |
 | 9 | `app/api/v1/monitor.py` `_DB_VERSION_SQL` | คำสั่งอ่านเวอร์ชันฐาน (ใช้ใน `/monitor/system-info`) |
+
+endpoint ER (v1.5.0) สร้างคิวรี่รอคอยจาก `_DIALECT` ใน `app/sql/er.py` แบบเดียวกัน (key `seconds`, `fence`, `hour`, `rnd`, `text`) ส่วนคิวรี่ ER คุณภาพเป็น SQL ของแต่ละฐานเขียนแยก (`QUALITY_MYSQL`, `QUALITY_POSTGRESQL`) ต้องแปลงเองทั้งก้อน
 
 endpoint HIE / Stroke / RTI ใช้คิวรี่แยกต่างหาก (`app/core/sql.py` + `app/sql/postgresql.py`) ไม่เกี่ยวกับ OPD ถ้าใช้แค่ OPD ไม่ต้องแปลงส่วนนั้น
 

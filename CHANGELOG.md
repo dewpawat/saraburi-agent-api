@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-18
+
+Adds three ER endpoints for the provincial ER dashboards: ER waiting time (dataset `er-1`, from a new central view) and ER quality / "One ER" (dataset `er-quality-1`, the One ER query the province agreed to use as received). Existing `.env` files work unchanged. OPD and all other endpoints are unchanged.
+
+### Before you use the new endpoints
+- `POST /api/v1/er/Quality` works right after the upgrade: it reads `er_regist`, `ovst`, `opdscreen` and `ipt` directly (the agent's DB user can already read them).
+- `ViewCheck` and `WaitSummary` need the view **`dhs_er_visit_v1`**: the hospital DBA adjusts the `[ปรับได้]` points of `sql/er/mysql/01_views.sql` or `sql/er/postgresql/01_views.sql` (survey first with `sql/er/table-check/`), creates it, and grants the agent `SELECT`. Contract: `sql/er/README.md`. Without the view these two answer `503 VIEW_NOT_FOUND`.
+
+### Added
+- `POST /api/v1/er/Quality` - body `{"hospcode", "date"}`. One row of 15 values from the One ER query for that day (`total_er_visits`, `waiting_in_er`, `esi_1_resus` ... `esi_5_non`, `avg_triage_minutes`, `triage_within_4m_count`, `admit_from_er_count`, `waiting_admit_in_er`, `avg_admit_stay_minutes`, `admit_within_2h_count`, `admit_over_2h_count`, `after_hours_non_urgent`). The query is kept as received except that `CURDATE()` / `CURRENT_DATE` became the requested date; a day without ER visits answers zeros. Its counting rules (ungraded visits counted as ESI 5, visits without any triage time counted as within 4 minutes, admit stay clamped to 5-480 minutes) are documented in `sql/er/README.md` section 5.
+- `POST /api/v1/er/WaitSummary` - body `{"hospcode", "date"}`. One row per arrival hour (`-1` = no time) x `triage_level` (`0` = not graded) x `disposition` (`home` / `admit` / `refer` / `death` / `other`, `none` = not discharged). Each row: `visits`; for steps `triage`, `doctor`, `lab`, `rx`, `los`, `admit_stay`: `{step}_sum` (minutes, 2 decimals), `{step}_n`, `{step}_n_out_of_range` (only 0-1440 minutes are summed); `sla_n` / `sla_pass_n` (target by level: 1 triage <= 4 min, 2 doctor <= 10 min, 3-5 length of stay <= 120 min; ungraded and unmeasurable visits are not judged); `admit_within_target_n` (admit stay <= 120 min); `lab_ordered_n`, `lab_pending_n`, `not_left_er_n`, `has_timer_n`. The response also carries `criteria` (the targets used), `visits` and `row_count`.
+- `POST /api/v1/er/ViewCheck` - body `{"hospcode", "date"}`. `view_rows`, `view_distinct_vn`, `er_regist_rows` (`ok` when equal) and `{column}_n` = rows with a value in each view column, to see which times the hospital can supply.
+- `sql/er/`: view skeletons for MySQL / MariaDB and PostgreSQL, `02_summary.sql` generated from `app/sql/er.py` by `sql/er/make_summary.py`, and read-only survey scripts `sql/er/table-check/`.
+
+### Privacy
+- Same as OPD: no HN, VN, CID or patient name leaves the agent; `vn` is only counted inside the database.
+
+### Errors
+- Same as the OPD endpoints (400 / 401 / 403 / 422 / 503 / 504). ER and OPD queries share one lock per worker, so only one dashboard query runs on the hospital database at a time.
+- `500` from an ER endpoint returns `ER_QUERY_ERROR (<query>): <database message>` (e.g. an unknown column in this hospital's HOSxP), so the province can adapt the query; database messages carry no patient data.
+
+### Tested
+- MySQL 8.4.3 with a mock HOSxP ER schema (graded / ungraded visits, triage from `time_to_triage_second`, a stay past midnight, an admitted visit, a visit still in ER, another day): view rows, the three queries and the three endpoints through the real FastAPI app, every number checked by hand; `Quality` answers without the view, `ViewCheck` / `WaitSummary` answer 503.
+- PostgreSQL queries parsed only, **not yet run**; not yet run on a real HOSxP database.
+
+### Upgrade
+- From 1.4.x: `git pull` and `docker compose up -d --build`, then check `/api/v1/monitor/status` shows `1.5.0`. `Quality` works at once; build the ER view for the waiting-time page.
+
 ## [1.4.1] - 2026-12-18
 
 OPD waiting times can now be split into appointment and walk-in visits (dataset version `opd-2`). **The view `dhs_opd_visit_v1` does not change**: the agent uses its existing `is_appointment` column. No `.env`, index or permission changes.
